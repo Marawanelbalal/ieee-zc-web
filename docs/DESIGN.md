@@ -1,6 +1,6 @@
 # Software Design Document
 
-IEEE Zewail City Student Branch Web Platform. Explains how the requirements in `SRS.md` will be built.
+IEEE Zewail City Student Branch Web Platform. This is the implementation baseline for the [SRS](SRS.md). See the [full Design PDF](IEEE_ZC_Design.pdf) for the detailed UML, Chen ERDs and data dictionary. The foundation includes app entry points, health routes, Drizzle and the base committees migration.
 
 ## 1. Design goals
 | Goal | Design response |
@@ -43,10 +43,10 @@ IEEE Zewail City Student Branch Web Platform. Explains how the requirements in `
 | Internal app | Vite, React, TypeScript | |
 | API | Express 5, TypeScript | |
 | Database | PostgreSQL 17 | |
-| Data access | Drizzle ORM | Migrations are generated, committed and applied with `migrate`. `push` is for throwaway local databases only |
+| Data access | Drizzle ORM | Commit generated migrations. Startup and `npm run db:migrate` use the same journal. |
 | Validation | Zod | In `packages/shared` |
 | Local services | Docker Compose (Postgres only) | |
-| Deployment | Docker, university servers | Pending IT answers |
+| Deployment | Deferred | Confirm with IT before release |
 
 ## 3. Repository layout
 ```
@@ -76,15 +76,15 @@ apps/api/src/
 2. **Services hold business logic and permission checks.**
 3. **Only services touch the database.**
 4. **All input is validated** with a Zod schema from `packages/shared`.
-5. Errors use one response shape and a stable error code. Services throw AppError(status, code, message) and one handler formats it.
-6. Services throw `AppError(status, code, message)`. One handler formats it.
+5. Services throw `AppError(status, code, message)`. The shared handler returns `{ error: { code, message, fields? } }`.
+6. IDs in API paths are UUIDs. Public event pages use stable slugs. Public list filters combine with AND; use stable sorting with an ID tie-breaker.
 
 ## 5. Authentication and authorization (decided once)
 
 **Authentication**
 - Individual accounts. Passwords hashed with argon2id.
-- Sessions stored in Postgres. The browser holds a random session ID in an `httpOnly`, `secure`, `sameSite=lax` cookie with an expiry. Logging out deletes the session row.
-- All apps run under one parent domain (or one reverse proxy) so the same cookie works. No JWTs in localStorage.
+- PostgreSQL stores the hash and expiry of each session token. The browser holds the token in an HttpOnly, SameSite=Lax cookie with Secure enabled for HTTPS. Logging out deletes the session row. Check expiry and account state on each lookup.
+- Use a same-origin API path or a configured credentialed origin. Production routing remains open.
 - State-changing requests are protected against CSRF.
 - Login is rate limited.
 
@@ -93,40 +93,58 @@ apps/api/src/
 roles            id, name
 permissions      id, key                        e.g. content.publish, tasks.assign
 role_permissions role_id, permission_id
-user_roles       user_id, role_id, scope_type, scope_id
+user_roles       user_id, role_id, scope_type, committee_id?, event_id?, project_id?
 ```
-- `scope_type` is `global`, `committee`, `project` or `event`.
-- One function, `can(user, permission, scope)`, is the only place that decides access. Every protected API handler calls it.
-- The UI hides things using the same rule, but that is only a convenience.
-- The content committee gets `content.*` permissions as data. If a later board gives this to another committee, only rows change.
-- Never write `if (committee === "content")`. Write `can(user, "content.publish")`.
+- A check constraint requires exactly the FK for the selected scope. Global has none. Use `NULLS NOT DISTINCT` uniqueness across user, role, scope type and scope columns. Add the event FK after `events` exists and the project FK in M3.
+- Resolve scope from stored relationships. Services call `can(actor, action, scope)` on every protected request. A series grant does not grant access to registrants of its editions.
+- Assign permissions as data. A committee name never grants access by itself.
 
 ## 6. Data model (main entities)
 
 | Area | Entities |
 |---|---|
 | Identity | `users`, `sessions`, `roles`, `permissions`, `role_permissions`, `user_roles` |
-| Organization | `people`, `terms`, `committees`, `board_memberships`, `committee_modules` |
-| Events | `event_series`, `event_editions`, `event_media`, `registration_forms`, `registration_fields`, `registrations` |
+| Organization | `people`, `terms`, `committees`, `board_memberships`, `history_milestones` |
+| Events | `events`, `event_media`, `registration_forms`, `registration_fields`, `registrations` |
 | Courses | `courses`, `course_links` |
-| Opportunities | `opportunities`, `opportunity_categories`, `majors`, `opportunity_majors`, `import_batches`, `import_rows` |
-| Site content | `page_sections`, `announcements`, `history_milestones`, `media` |
+| Opportunities | `opportunities`, `opportunity_categories`, `majors`, `opportunity_majors`, `excel_templates`; M2 adds `import_batches` and `import_rows` |
+| Site content | `pages`, `page_sections`, `content_drafts`, `navigation_items`, `contact_links`, `announcements`, `media`, `site_settings`, `project_types` |
 | Audit | `audit_log` |
-| Internal (later) | `projects`, `milestones`, `tasks`, `task_submissions`, `task_comments`, `notifications` |
+| M3 work | `committee_members`, `projects`, `project_committees`, `milestones`, `deliverables`, `tasks`, `task_files`, `task_submissions`, `submission_files`, `submission_reviews`, `task_comments` |
+| M4 handover | `notifications`, `activity_events` |
 
 Design notes:
 - **`people` is separate from `users`.** Past board members appear in the history without needing a login.
-- **Events:** a series has many editions. Editions are never overwritten.
-- **Opportunity status** is calculated at query time from the deadline, with an `override` column.
+- **Courses:** require positive duration when supplied. A partial unique index on `course_links.course_id` for YouTube rows limits an item to one recording; Drive rows are repeatable.
+- **Opportunities:** check the opening date against the deadline. Derive availability in the branch timezone; an authorized status override takes precedence. A partial unique index allows at most one active Excel template.
+- **Projects:** a deliverable references a participating project/committee pair. Its optional milestone must belong to the same project. Tasks derive scope from their deliverable. Store reference uploads separately from submission files.
 - Content tables carry `created_by`, `updated_by` and timestamps.
-- Links are validated as `http` or `https` only.
+- Links are validated as `http` or `https` only. Course resources require HTTPS and the appropriate provider.
+- The base `committees` migration adds timestamps and publication state. Add creator and editor references after the accounts table exists.
+
+### 6.1 Event rows and constraints
+
+| Kind | `is_series` | `parent_id` | `edition_year` |
+|---|---|---|---|
+| Series | `true` | null | null |
+| Edition | `false` | Series ID | Required |
+| Standalone | `false` | null | null |
+
+- Enforce these shapes with a check. Use `UNIQUE (parent_id, edition_year)` to prevent two editions in the same year. Use `UNIQUE (id, is_series)` as the target of a self-FK from `(parent_id, parent_is_series)`, with `parent_is_series` generated as `true`. A non-null parent must be a series. Restrict deletion of a referenced parent.
+- Set kind and parent at creation. Use a unique stable `slug`. A published dated event requires a start. An end needs a start and cannot precede it. Series require disabled registration. External mode requires a URL; other modes keep it null.
+- Dated lists exclude series rows. A series detail lists its published editions. An edition is visible only while both it and its parent are published. Hide editions when a series is unpublished without overwriting their saved states.
+- Use `event_id` for media and registration forms. Enforce one form per event and positive capacity when set. Under the event lock, reject forms on series and require a form before publishing built-in registration. Enforce unique field keys per form. Freeze field definitions after the first submission.
+
+### 6.2 Startup migrations
+
+Before opening its port, the API holds a PostgreSQL advisory lock on a dedicated connection and compares the applied Drizzle history with the journal. Drizzle runs pending SQL transactionally and records it in the same transaction. An SQL error or history mismatch stops startup. Keep migration files append-only; do not put transaction commands in them. A fresh database replays the journal from the beginning.
 
 ## 7. Key workflows
 
 ### 7.1 Publishing content
-1. A content committee member signs in and edits an event in the admin panel.
-2. The API checks `can(user, "content.publish")`, validates the input and saves it.
-3. The API asks the public site to refresh its cached page for that content.
+1. An editor saves a working draft. The live page stays unchanged.
+2. The API checks publish permission and validates the reviewed revision under lock. It commits the live values and audit row together. A stale revision returns `409`.
+3. The API invalidates affected public pages after commit.
 4. Visitors see the update.
 
 ### 7.2 Excel import
@@ -134,16 +152,23 @@ Design notes:
 2. The API checks size and type, parses it and validates every row.
 3. Results are saved as an `import_batch` with per-row errors. Nothing is public yet.
 4. The admin reviews the preview and confirms.
-5. Valid rows are saved as drafts or published. The admin sees a summary.
+5. Valid rows are saved as drafts or published. The admin sees the outcome for every row. An authorized confirmation retry returns the saved summary without applying the batch again.
 
 ### 7.3 Event registration
 1. The admin defines form fields, a deadline and a capacity.
-2. A visitor submits the form. The API checks the deadline and capacity in one transaction.
-3. Registrants are visible only to users with `registrants.view` for that event.
+2. In one `READ COMMITTED` transaction, take a shared lock on the series parent if present, then lock the event with `FOR UPDATE`. Check publication, mode and deadline, read the current form, count submissions and validate answers. Insert if open and return confirmation after commit. Changes that affect availability use the same lock order.
+3. Registrant read and export require the matching permission for the exact event. Use fake data until the intake policy is confirmed.
 
 ## 8. Public routes and internal areas
 
-**Public:** `/`, `/about`, `/events`, `/events/[series]/[year]`, `/courses`, `/opportunities`, `/opportunities/[id]`, `/contact`
+**Public:** `/`, `/about`, `/events`, `/events/[slug]`, `/courses`, `/opportunities`, `/opportunities/[id]`, `/contact`
+
+| Module | Key M1 API routes |
+|---|---|
+| Platform | `GET /api/health/live`, `GET /api/health/ready`, sign-in and sign-out, current account, committee and scoped grant management |
+| Events | `GET /api/events`, `GET /api/events/:eventId`, `GET /api/events/by-slug/:slug`, `GET /api/events/:eventId/registration-form`, `POST /api/events/:eventId/registrations`; event editing, form setup and registrant list/export under `/api/admin/events` |
+| Site CMS | `GET /api/pages/:key`, `GET /api/site`, `PUT /api/admin/pages/:key/draft`, `GET /api/admin/pages/:key/preview`, `POST /api/admin/pages/:key/publish`; admin site settings and media |
+| Courses | `GET /api/courses`, `GET /api/courses/:courseId`; editing, publishing, resource links and archive under `/api/admin/courses` |
 
 **Internal (one app):**
 ```
@@ -174,8 +199,9 @@ Navigation is built from the user's permissions. Committee slugs are labels stor
 | Video by link, not upload | Avoids storage and bandwidth problems |
 | Phases | Public site, admin and events come first |
 
-## 11. Not decided yet
-- Hosting details, domain and TLS (waiting for IT).
-- Where uploaded files are stored.
-- Backup target.
-- Whether content needs head approval before publishing.
+## 11. Implementation checks and open decisions
+
+- Verify a fresh migration, invalid event parents and duplicate edition years, hidden editions under an unpublished series, the last registration spot, and denied cross-event access.
+- M1 image uploads use a Docker volume with PostgreSQL metadata. Decide where production backups run and how to restore the database and files together.
+- Before real registration, confirm guest access, allowed fields, duplicate rules, retention and export access. Before enabling CMS publication, confirm which content requires separate approval and who can delete it.
+- Confirm M2 import matching and limits, M3 committee review rules, and M4 reminder cadence and recovery targets before those features go live.

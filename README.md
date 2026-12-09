@@ -2,15 +2,29 @@
 
 Website, admin panel and internal management system for the IEEE Zewail City Student Branch.
 
-```
-cp .env.example .env
-docker compose up -d
-npm install
+## Local setup
+
+Install Git, Node.js 22.12 or later with npm, and Docker Desktop (or Docker with Compose). Start Docker and run these commands from the repo root:
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+npm ci
+docker compose up -d --wait db
 npm run dev
 ```
 
+In Bash, use `[ -f .env ] || cp .env.example .env` for the first line. If PowerShell blocks `npm.ps1`, use `npm.cmd`.
+
 - Public site: http://localhost:3000
 - Internal app: http://localhost:5173
-- API: http://localhost:4000/health
+- API: http://localhost:4000/api/health/live and http://localhost:4000/api/health/ready
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
+Both frontends proxy `/api` to Express in local development. Use relative `/api/...` URLs for browser requests. Readiness returns `503` if PostgreSQL is unavailable. Use `docker compose ps` to check the database. If port 5432 is already in use, change the host port in `docker-compose.yml` and the port in `DATABASE_URL` in `.env`.
+
+The API applies pending migrations before it starts listening. If a migration fails, startup stops. Use `docker compose stop db` to stop PostgreSQL and keep the data in `pgdata`.
+
+## Schema changes
+
+Edit the feature schema under `apps/api/src/db/schema`, then run `npm run db:generate` and review the SQL under `apps/api/drizzle`. To apply without starting the API, run `npm run db:migrate`. Both paths use the same lock and Drizzle history. Commit the schema, SQL and Drizzle metadata together. Do not edit an applied migration; add a new one. Use a separate local database for branches with different migration histories. Run `npm run typecheck` and `npm run build` before opening a PR.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for module ownership. Read the [SRS](docs/SRS.md) for scope and the [Design](docs/DESIGN.md) for API and schema rules. The full [SRS PDF](docs/IEEE_ZC_SRS.pdf) and [Design PDF](docs/IEEE_ZC_Design.pdf) include the detailed reference and diagrams.

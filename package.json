@@ -1,13 +1,26 @@
 {
   "name": "ieee-zc-web",
   "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    }
+  },
   "workspaces": [
     "apps/*",
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev --workspaces --if-present",
+    "dev": "concurrently --kill-others --names api,web,internal \"npm run dev -w @ieee-zc/api\" \"npm run dev -w @ieee-zc/web\" \"npm run dev -w @ieee-zc/internal\"",
+    "db:generate": "npm run db:generate -w @ieee-zc/api --",
+    "db:migrate": "npm run db:migrate -w @ieee-zc/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.5"
   }
 }
