@@ -3,6 +3,16 @@ import { z } from "zod";
 export const healthSchema = z.object({ status: z.literal("ok") });
 export type Health = z.infer<typeof healthSchema>;
 
+export const accountEmailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const loginSchema = z.strictObject({
+  email: accountEmailSchema,
+  password: z.string().min(1).max(128),
+});
+export const bootstrapAccountSchema = loginSchema.extend({
+  password: loginSchema.shape.password.min(12),
+});
+export type Login = z.infer<typeof loginSchema>;
+
 export const committeeIdSchema = z.uuid();
 export const committeeEditSchema = z.strictObject({
   name: z.string().trim().min(1).regex(/^[^\0]+$/).optional(),

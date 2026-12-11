@@ -8,13 +8,17 @@
     "start": "tsx src/index.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
+    "auth:bootstrap": "tsx src/modules/auth/bootstrap-account.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ieee-zc/shared": "*",
+    "argon2": "^0.45.2",
+    "cookie": "^2.0.2",
     "drizzle-orm": "^0.45.4",
     "express": "^5.0.0",
+    "express-rate-limit": "^8.7.6",
     "pg": "^8.23.1",
     "zod": "^4.0.0"
   },

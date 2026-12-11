@@ -23,6 +23,23 @@ Both frontends proxy `/api` to Express in local development. Use relative `/api/
 
 The API applies pending migrations before it starts listening. If a migration fails, startup stops. Use `docker compose stop db` to stop PostgreSQL and keep the data in `pgdata`.
 
+## First local account
+
+With PostgreSQL running, create the first account from the repo root in PowerShell. Use a password of at least 12 characters.
+
+```powershell
+$email = Read-Host 'Account email'
+$secret = Read-Host 'Password' -AsSecureString
+$credential = [pscredential]::new($email, $secret)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+@{ email = $email; password = $credential.GetNetworkCredential().Password } |
+  ConvertTo-Json -Compress | npm run auth:bootstrap -w @ieee-zc/api
+```
+
+The command applies pending migrations and refuses to create another account once one exists. It creates the sign-in account; role grants are separate.
+
+`POST /api/auth/login` takes JSON with `email` and `password`. `POST /api/auth/logout` clears the session. Both require the `Origin` header to match `AUTH_ORIGIN` (defaults to `http://localhost:5173`). Change `AUTH_ORIGIN` in `.env` if the internal app uses a different origin.
+
 ## Schema changes
 
 Edit the feature schema under `apps/api/src/db/schema`, then run `npm run db:generate` and review the SQL under `apps/api/drizzle`. To apply without starting the API, run `npm run db:migrate`. Both paths use the same lock and Drizzle history. Commit the schema, SQL and Drizzle metadata together. Do not edit an applied migration; add a new one. Use a separate local database for branches with different migration histories. Run `npm run typecheck` and `npm run build` before opening a PR.
