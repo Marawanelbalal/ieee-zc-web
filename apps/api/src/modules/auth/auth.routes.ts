@@ -4,7 +4,7 @@ import { Router, type CookieOptions } from "express";
 import { rateLimit } from "express-rate-limit";
 import { env } from "../../env";
 import { AppError } from "../../middleware/error-handler";
-import { signIn, signOut } from "./auth.service";
+import { findSessionActor, signIn, signOut } from "./auth.service";
 
 export const authRoutes = Router();
 const sessionCookie = "ieee_zc_session";
@@ -45,4 +45,10 @@ authRoutes.post("/login", loginLimit, async (req, res) => {
 authRoutes.post("/logout", async (req, res) => {
   await signOut(parseCookie(req.headers.cookie ?? "")[sessionCookie]);
   res.clearCookie(sessionCookie, cookieOptions).sendStatus(204);
+});
+
+authRoutes.get("/me", async (req, res) => {
+  const actor = await findSessionActor(parseCookie(req.headers.cookie ?? "")[sessionCookie]);
+  if (!actor) throw new AppError(401, "INVALID_SESSION", "Sign in to continue.");
+  res.json(actor);
 });

@@ -95,9 +95,11 @@ permissions      id, key                        e.g. content.publish, tasks.assi
 role_permissions role_id, permission_id
 user_roles       user_id, role_id, scope_type, committee_id?, event_id?, project_id?
 ```
-- A check constraint requires exactly the FK for the selected scope. Global has none. Use `NULLS NOT DISTINCT` uniqueness across user, role, scope type and scope columns. Add the event FK after `events` exists and the project FK in M3.
+- A check constraint requires exactly the FK for the selected scope. Global has none. Use `NULLS NOT DISTINCT` uniqueness across user, role, scope type and scope columns. The current schema supports global and committee grants. Add the event scope after `events` exists and the project scope in M3.
 - Resolve scope from stored relationships. Services call `can(actor, action, scope)` on every protected request. A series grant does not grant access to registrants of its editions.
+- A global grant covers its action across committees. A committee grant covers the action only for that committee and cannot authorize a global operation.
 - Assign permissions as data. A committee name never grants access by itself.
+- `GET /api/auth/me` returns `{ user: { id, email }, grants: [{ action, scope }] }` for a valid session and `401 INVALID_SESSION` otherwise. The scope is `{ type: "global" }` or `{ type: "committee", committeeId }`. Grants represent effective permissions and are read from PostgreSQL on each session lookup.
 
 ## 6. Data model (main entities)
 
