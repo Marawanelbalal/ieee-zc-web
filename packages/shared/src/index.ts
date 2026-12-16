@@ -12,9 +12,17 @@ export const bootstrapAccountSchema = loginSchema.extend({
   password: loginSchema.shape.password.min(12),
 });
 export type Login = z.infer<typeof loginSchema>;
+export const sessionTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 export const committeeIdSchema = z.uuid();
 export const committeeEditSchema = z.strictObject({
   name: z.string().trim().min(1).regex(/^[^\0]+$/).optional(),
   publicSummary: z.string().regex(/^[^\0]*$/).optional(),
 }).refine(({ name, publicSummary }) => name !== undefined || publicSummary !== undefined);
+
+export type PermissionScope = { type: "global" } | { type: "committee"; committeeId: string };
+
+export type SessionActor = {
+  user: { id: string; email: string };
+  grants: { action: string; scope: PermissionScope }[];
+};
