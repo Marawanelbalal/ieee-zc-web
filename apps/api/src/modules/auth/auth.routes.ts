@@ -1,13 +1,12 @@
 import { loginSchema } from "@ieee-zc/shared";
-import { parseCookie } from "cookie";
 import { Router, type CookieOptions } from "express";
 import { rateLimit } from "express-rate-limit";
 import { env } from "../../env";
+import { readSessionToken, requireTrustedOrigin, sessionCookie } from "../../middleware/auth";
 import { AppError } from "../../middleware/error-handler";
-import { findSessionActor, signIn, signOut } from "./auth.service";
+import { requireSessionActor, signIn, signOut } from "./auth.service";
 
 export const authRoutes = Router();
-const sessionCookie = "ieee_zc_session";
 const cookieOptions: CookieOptions = {
   httpOnly: true,
   sameSite: "lax",
@@ -25,16 +24,12 @@ const loginLimit = rateLimit({
   handler: (_req, _res, next) => next(new AppError(429, "LOGIN_RATE_LIMITED", "Too many sign-in attempts. Try again later.")),
 });
 
-authRoutes.use((req, res, next) => {
+authRoutes.use((_req, res, next) => {
   res.set("Cache-Control", "no-store");
-  // Browsers set Origin themselves, so another site cannot forge the allowed origin.
-  if (req.method === "POST" && req.get("Origin") !== env.AUTH_ORIGIN) {
-    return next(new AppError(403, "INVALID_ORIGIN", "Send the request from the configured app origin."));
-  }
   next();
 });
 
-authRoutes.post("/login", loginLimit, async (req, res) => {
+authRoutes.post("/login", requireTrustedOrigin, loginLimit, async (req, res) => {
   const credentials = loginSchema.safeParse(req.body);
   if (!credentials.success) throw new AppError(400, "INVALID_LOGIN", "Provide a valid email and password.");
 
@@ -42,13 +37,11 @@ authRoutes.post("/login", loginLimit, async (req, res) => {
   res.cookie(sessionCookie, token, { ...cookieOptions, expires: expiresAt }).sendStatus(204);
 });
 
-authRoutes.post("/logout", async (req, res) => {
-  await signOut(parseCookie(req.headers.cookie ?? "")[sessionCookie]);
+authRoutes.post("/logout", requireTrustedOrigin, async (req, res) => {
+  await signOut(readSessionToken(req));
   res.clearCookie(sessionCookie, cookieOptions).sendStatus(204);
 });
 
 authRoutes.get("/me", async (req, res) => {
-  const actor = await findSessionActor(parseCookie(req.headers.cookie ?? "")[sessionCookie]);
-  if (!actor) throw new AppError(401, "INVALID_SESSION", "Sign in to continue.");
-  res.json(actor);
+  res.json(await requireSessionActor(readSessionToken(req)));
 });
