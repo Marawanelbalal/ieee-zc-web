@@ -40,6 +40,29 @@ The command applies pending migrations and refuses to create another account onc
 
 `POST /api/auth/login` takes JSON with `email` and `password`. `POST /api/auth/logout` clears the session. Both require the `Origin` header to match `AUTH_ORIGIN` (defaults to `http://localhost:5173`). Change `AUTH_ORIGIN` in `.env` if the internal app uses a different origin.
 
+## First local system administrator
+
+To enable role assignment on a fresh local database, run the following in `psql` after bootstrapping your account. Replace the example email with that account's email. The statement should return one assignment ID; if it returns none, check the email and account status.
+
+```sql
+WITH target AS (
+  SELECT id FROM users WHERE email = lower('admin@example.test') AND active
+), admin_role AS (
+  INSERT INTO roles (name) SELECT 'System administrator' FROM target RETURNING id
+), admin_permission AS (
+  INSERT INTO permissions (key) SELECT 'assignments.manage' FROM target RETURNING id
+), role_permission AS (
+  INSERT INTO role_permissions (role_id, permission_id)
+  SELECT admin_role.id, admin_permission.id FROM admin_role CROSS JOIN admin_permission
+  RETURNING role_id
+)
+INSERT INTO user_roles (user_id, role_id, scope_type)
+SELECT target.id, role_permission.role_id, 'global' FROM target CROSS JOIN role_permission
+RETURNING id;
+```
+
+This grants the selected account permission to manage assignments. For an existing catalog, a database operator should add the global grant to the selected account using the existing administrator role and permission. See [the API contract](docs/DESIGN.md#5-authentication-and-authorization-decided-once).
+
 ## Schema changes
 
 Edit the feature schema under `apps/api/src/db/schema`, then run `npm run db:generate` and review the SQL under `apps/api/drizzle`. To apply without starting the API, run `npm run db:migrate`. Both paths use the same lock and Drizzle history. Commit the schema, SQL and Drizzle metadata together. Do not edit an applied migration; add a new one. Use a separate local database for branches with different migration histories. Run `npm run typecheck` and `npm run build` before opening a PR.

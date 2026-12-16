@@ -68,6 +68,12 @@ export async function findSessionActor(token: string | undefined): Promise<Sessi
   return { user: rows[0].user, grants };
 }
 
+export async function requireSessionActor(token: string | undefined) {
+  const actor = await findSessionActor(token);
+  if (!actor) throw new AppError(401, "INVALID_SESSION", "Sign in to continue.");
+  return actor;
+}
+
 export async function signOut(token: string | undefined) {
   const parsed = sessionTokenSchema.safeParse(token);
   if (!parsed.success) return;

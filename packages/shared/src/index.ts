@@ -26,3 +26,11 @@ export type SessionActor = {
   user: { id: string; email: string };
   grants: { action: string; scope: PermissionScope }[];
 };
+
+export const assignmentIdSchema = z.uuid();
+const assignmentTarget = { userId: z.uuid(), roleId: z.uuid() };
+export const assignmentCreateSchema = z.discriminatedUnion("scopeType", [
+  z.strictObject({ ...assignmentTarget, scopeType: z.literal("global"), committeeId: z.null().optional() }),
+  z.strictObject({ ...assignmentTarget, scopeType: z.literal("committee"), committeeId: committeeIdSchema }),
+]);
+export type AssignmentCreate = z.infer<typeof assignmentCreateSchema>;

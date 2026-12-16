@@ -100,6 +100,8 @@ user_roles       user_id, role_id, scope_type, committee_id?, event_id?, project
 - A global grant covers its action across committees. A committee grant covers the action only for that committee and cannot authorize a global operation.
 - Assign permissions as data. A committee name never grants access by itself.
 - `GET /api/auth/me` returns `{ user: { id, email }, grants: [{ action, scope }] }` for a valid session and `401 INVALID_SESSION` otherwise. The scope is `{ type: "global" }` or `{ type: "committee", committeeId }`. Grants represent effective permissions and are read from PostgreSQL on each session lookup.
+- `POST /api/admin/assignments` takes `{ userId, roleId, scopeType, committeeId? }` and returns the assignment with `201`. `scopeType` is `global` (omit `committeeId` or send `null`) or `committee` (send the committee UUID). The account must be active. A duplicate grant returns `409`.
+- `DELETE /api/admin/assignments/:assignmentId` returns `204` on revocation or `404` if the assignment does not exist. Both writes require a valid session, the configured `Origin`, and the global `assignments.manage` permission. Revocation affects the next permission lookup for the same session.
 
 ## 6. Data model (main entities)
 
