@@ -34,3 +34,16 @@ export const assignmentCreateSchema = z.discriminatedUnion("scopeType", [
   z.strictObject({ ...assignmentTarget, scopeType: z.literal("committee"), committeeId: committeeIdSchema }),
 ]);
 export type AssignmentCreate = z.infer<typeof assignmentCreateSchema>;
+
+export const eventIdSchema = z.uuid();
+// Query values arrive as text, so numbers are coerced. Unknown parameters are rejected.
+export const eventListQuerySchema = z.strictObject({
+  when: z.enum(["upcoming", "past"]).default("upcoming"),
+  q: z.string().trim().min(1).max(100).regex(/^[^\0]+$/).optional(),
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+  type: z.string().trim().min(1).max(50).regex(/^[^\0]+$/).optional(),
+  committeeId: committeeIdSchema.optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type EventListQuery = z.infer<typeof eventListQuerySchema>;
